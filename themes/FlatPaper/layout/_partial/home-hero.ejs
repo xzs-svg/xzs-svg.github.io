@@ -1,0 +1,439 @@
+<%
+var hero = theme.home_hero || {};
+var profile = theme.profile || {};
+var socials = profile.social || theme.social || {};
+var rss = profile.rss || theme.rss || {};
+var heroTitle = hero.title || config.title || config.author || 'FlatPaper';
+var heroSubtitle = hero.subtitle || profile.role || '';
+var heroBio = hero.bio || profile.bio || flatpaper_i18n('profile.default_bio');
+var heroTyped = (hero.typed && typeof hero.typed === 'object') ? hero.typed : {};
+var heroTypedEnable = heroTyped.enable === true;
+var heroAvatar = hero.avatar || profile.avatar;
+var avatarShape = hero.avatar_shape || profile.avatar_shape || 'square';
+var stickers = hero.stickers;
+var stickersEnabled = stickers !== false && !(stickers && stickers.enable === false);
+var stickersDraggable = !(stickers && stickers.draggable === false);
+var stickerConfig = stickers && typeof stickers === 'object' && !Array.isArray(stickers) ? stickers : {};
+var builtinNoteText = stickerConfig.note_text || stickerConfig.note || hero.note || flatpaper_i18n('home_hero.note');
+var configuredCustomStickers = Array.isArray(stickerConfig.items)
+  ? stickerConfig.items
+  : (Array.isArray(stickerConfig.images) ? stickerConfig.images : []);
+
+function heroHref(value) {
+  var raw = String(value || '').trim();
+  if (!raw) return '#flatpaper-home-content';
+  if (raw.charAt(0) === '#') return flatpaper_safe_url(raw, 'href');
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(raw)) return flatpaper_safe_url(raw, 'href');
+  return flatpaper_safe_url(url_for(raw), 'href');
+}
+
+function heroImageUrl(value) {
+  var rawValue = value && typeof value === 'object'
+    ? (value.image || value.src || value.url || value.path || '')
+    : value;
+  var raw = String(rawValue || '').trim();
+  if (!raw) return '';
+  return flatpaper_safe_url(url_for(raw), 'image');
+}
+
+function heroOverlayValue(value, fallback) {
+  var opacity = parseFloat(value);
+  if (!isFinite(opacity)) opacity = fallback;
+  if (opacity < 0) opacity = 0;
+  if (opacity > 1) opacity = 1;
+  return String(Math.round(opacity * 1000) / 1000);
+}
+
+function heroImageOverlay(value) {
+  var top = 0.2;
+  var bottom = 0.2;
+  if (Array.isArray(value)) {
+    top = value[0];
+    bottom = value.length > 1 ? value[1] : value[0];
+  } else if (value && typeof value === 'object') {
+    top = value.top != null ? value.top : (value.start != null ? value.start : top);
+    bottom = value.bottom != null ? value.bottom : (value.end != null ? value.end : bottom);
+  } else if (value != null) {
+    var parts = String(value).split(/[\s,]+/).filter(Boolean);
+    top = parts[0];
+    bottom = parts.length > 1 ? parts[1] : parts[0];
+  }
+  return {
+    top: heroOverlayValue(top, 0.2),
+    bottom: heroOverlayValue(bottom, 0.2)
+  };
+}
+
+var configuredHeroImages = Array.isArray(hero.image) ? hero.image : (hero.image ? [hero.image] : []);
+var heroImages = configuredHeroImages.map(heroImageUrl).filter(Boolean);
+var heroImage = heroImages[0] || '';
+// mobile_image is enable-or-value: false drops the photo on phones, a string
+// swaps in a narrow-screen source (it does not join the random rotation), and
+// true/unset reuses `image`. A dedicated source keeps photo mode on, so only
+// the URL changes -- the class stays put and every colour rule with it.
+var heroMobileImage = heroImage && hero.mobile_image !== false;
+var heroMobileImageSrc = (heroMobileImage && typeof hero.mobile_image === 'string')
+  ? heroImageUrl(hero.mobile_image)
+  : '';
+// Escape backslash/quote before embedding in a CSS url("...") string, mirroring
+// the inline randomizer below. flatpaper_safe_url already strips control chars,
+// so this just closes the CSS-string-breakout gap that the HTML-entity escape
+// on the output tag alone would miss.
+var heroImageCss = heroImage.replace(/[\\"]/g, '\\$&');
+var heroMobileImageCss = heroMobileImageSrc ? heroMobileImageSrc.replace(/[\\"]/g, '\\$&') : '';
+var heroOverlay = heroImageOverlay(hero.image_overlay);
+// Progressive loading is a loading strategy for `image`, not a second image
+// source: the photo layer below is server-rendered and always consumes
+// --hero-bg-image, so without JS the background still shows; with JS, the
+// inline loader below releases the layer on load, error and timeout alike.
+var heroProgressive = heroImage && hero.image_progressive === true;
+var heroPlaceholder = heroProgressive ? heroImageUrl(hero.image_placeholder) : '';
+var heroPlaceholderCss = heroPlaceholder ? heroPlaceholder.replace(/[\\"]/g, '\\$&') : '';
+// Entrance animation, on unless set to false; see _components/home-hero-entrance.styl.
+var heroEntrance = hero.entrance !== false;
+var ctaHref = heroHref(hero.cta_link || '#flatpaper-home-content');
+var enterLabel = flatpaper_i18n('home_hero.enter');
+var ctaText = hero.cta_text || enterLabel;
+// cta_background picks a built-in paper preset (01-09, each a hue + sticker
+// pair), `random`, or a custom image that keeps the image-backed button.
+// cta_color / cta_sticker override half of the preset; neither touches the
+// image-backed button.
+var ctaBackground = hero.cta_background == null ? '01' : String(hero.cta_background).trim();
+var ctaRandom = ctaBackground.toLowerCase() === 'random';
+var ctaPreset = '01';
+var ctaBgImage = '';
+if (/^0?[1-9]$/.test(ctaBackground)) {
+  ctaPreset = '0' + parseInt(ctaBackground, 10);
+} else if (ctaBackground && !ctaRandom) {
+  ctaBgImage = heroImageUrl(ctaBackground);
+}
+var ctaColorNames = ['brown', 'pink', 'orange', 'green', 'yellow', 'blue', 'violet', 'accent'];
+var ctaColorRaw = hero.cta_color == null ? '' : String(hero.cta_color).trim();
+var ctaColorKey = ctaColorRaw.toLowerCase() === 'purple' ? 'violet' : ctaColorRaw.toLowerCase();
+var ctaColor = ctaColorNames.indexOf(ctaColorKey) !== -1 ? ctaColorKey : '';
+var ctaColorHex = !ctaColor && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(ctaColorRaw) ? ctaColorRaw : '';
+var ctaStickerNames = ['none', 'flower', 'bear', 'tulip', 'sprout', 'star', 'sparkle', 'heart', 'tape'];
+var ctaStickerRaw = hero.cta_sticker === false ? 'none' : (hero.cta_sticker == null ? '' : String(hero.cta_sticker).trim());
+var ctaSticker = ctaStickerNames.indexOf(ctaStickerRaw.toLowerCase()) !== -1 ? ctaStickerRaw.toLowerCase() : '';
+var ctaStickerImage = !ctaSticker && ctaStickerRaw ? heroImageUrl(ctaStickerRaw) : '';
+if (ctaStickerImage) ctaSticker = 'custom';
+var ctaStyle = '';
+if (ctaBgImage) {
+  ctaStyle = '--hero-cta-bg: url("' + ctaBgImage.replace(/[\\"]/g, '\\$&') + '");';
+} else {
+  if (ctaColorHex) ctaStyle += '--cta-hue: ' + ctaColorHex + ';';
+  if (ctaStickerImage) ctaStyle += ' --cta-sticker: url("' + ctaStickerImage.replace(/[\\"]/g, '\\$&') + '");';
+}
+var stickerItems = [
+  { key: 'builtin-note', cls: 'hero-sticker--note', text: builtinNoteText }
+];
+var maxCustomStickers = 5;
+
+function stickerSize(value) {
+  var raw = String(value == null ? '' : value).trim();
+  if (!raw) return '';
+  var size = parseInt(raw, 10);
+  if (!size || size < 48) size = 48;
+  if (size > 180) size = 180;
+  return '--sticker-size: ' + size + 'px;';
+}
+
+var customStickerItems = configuredCustomStickers.slice(0, maxCustomStickers).map(function (raw, index) {
+  var entry = raw && typeof raw === 'object' ? raw : { image: raw };
+  var rawImage = String(entry.image || entry.src || entry.sticker || '').trim();
+  if (!rawImage) return null;
+  var image = flatpaper_safe_url(url_for(rawImage), 'image');
+  if (!image) return null;
+  var rawHref = String(entry.link || entry.href || '').trim();
+  var href = rawHref ? heroHref(rawHref) : '';
+  var external = rawHref && /^(?:https?:)?\/\//i.test(rawHref);
+  var label = entry.alt || entry.text || entry.label || entry.name || entry.title || flatpaper_i18n('home_hero.sticker_image');
+  return {
+    index: index,
+    image: image,
+    href: href,
+    label: label,
+    title: entry.title || label,
+    external: external,
+    style: stickerSize(entry.size)
+  };
+}).filter(Boolean);
+var hasLinkedCustomStickers = customStickerItems.some(function (item) { return !!item.href; });
+%>
+
+<section
+  class="home-hero<%= heroImage ? ' home-hero--image' : '' %><%= heroMobileImage ? ' home-hero--mobile-image' : '' %><%= heroProgressive ? ' home-hero--progressive' : '' %><%= stickersDraggable ? ' has-draggable-stickers' : '' %><%= heroEntrance ? ' home-hero--entrance' : '' %>"
+  aria-label="<%= flatpaper_i18n('home_hero.label') %>"
+  <% if (heroImage) { %>style="--hero-bg-image: url(&quot;<%= heroImageCss %>&quot;);<% if (heroMobileImageCss) { %> --hero-bg-image-mobile: url(&quot;<%= heroMobileImageCss %>&quot;);<% } %> --hero-image-overlay-top: rgba(42, 33, 22, <%= heroOverlay.top %>); --hero-image-overlay-bottom: rgba(42, 33, 22, <%= heroOverlay.bottom %>);"<% } %>
+  <% if (heroImages.length > 1) { %>data-hero-images="<%= JSON.stringify(heroImages) %>"<% } %>
+>
+  <% if (heroEntrance && stickersEnabled) { %>
+    <script>
+      // Hold the stickers hidden (is-entering) until main.js has placed them
+      // and can slap them in; otherwise they would flash at their CSS
+      // fallback spots first. Skipped under reduced motion, where nothing
+      // animates. The timeout lets them appear anyway if main.js never runs.
+      (function () {
+        var hero = document.currentScript && document.currentScript.parentNode;
+        if (!hero) return;
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        hero.setAttribute('data-entrance-at', String(Math.round(window.performance ? performance.now() : 0)));
+        hero.classList.add('is-entering');
+        setTimeout(function () { hero.classList.remove('is-entering'); }, 5000);
+      })();
+    </script>
+  <% } %>
+  <%# The placeholder comes first in the DOM so the photo layer stacks above it:
+      the photo fades in over the blur instead of the blur fading out over a
+      photo that may not be opaque yet. Without a placeholder image there is
+      no layer at all: the section's own paper background is already what
+      would show, and a full-viewport blur of a flat colour is pure cost. %>
+  <% if (heroImage) { %>
+    <%# The backdrop is the track the photo is pinned inside while the hero
+        scrolls away; see "Scroll exit: pin" in home-hero.styl. %>
+    <div class="home-hero__backdrop" aria-hidden="true">
+      <% if (heroProgressive && heroPlaceholder) { %>
+        <div class="hero-lqip" hidden style="--hero-lqip: url(&quot;<%= heroPlaceholderCss %>&quot;)"></div>
+      <% } %>
+      <div class="home-hero__media"></div>
+    </div>
+  <% } %>
+  <% if (heroImages.length > 1 || heroProgressive) { %>
+    <script>
+      // The whole image-loading handoff lives here rather than in main.js so
+      // that it runs before first paint and does not wait on a 100KB bundle:
+      // the slower the connection, the more that wait would cost. Everything
+      // it does is additive -- without JS the photo layer above simply shows
+      // the server-rendered --hero-bg-image.
+      (function () {
+        var hero = document.currentScript && document.currentScript.parentNode;
+        if (!hero) return;
+        <% if (heroImages.length > 1) { %>
+        // Pick the photo before the browser has styled the section, so the
+        // first image is never requested only to be thrown away.
+        try {
+          var images = JSON.parse(hero.getAttribute('data-hero-images'));
+          var picked = images[Math.floor(Math.random() * images.length)];
+          if (typeof picked === 'string' && picked) {
+            hero.style.setProperty('--hero-bg-image', 'url("' + picked.replace(/[\\"]/g, '\\$&') + '")');
+          }
+        } catch (e) {}
+        <% } %>
+        <% if (heroProgressive) { %>
+        var media = hero.querySelector('.home-hero__media');
+        var lqip = hero.querySelector('.hero-lqip'); // absent without image_placeholder
+        if (!media) return;
+        // Read the photo off the computed style so the CSS stays the single
+        // owner of which source applies (mobile_image, the 760px breakpoint).
+        // mobile_image: false hides the layer on phones: nothing to wait for.
+        var style = getComputedStyle(media);
+        if (style.display === 'none') return;
+        var match = /url\(["']?([^"')]+)["']?\)/.exec(style.backgroundImage || '');
+        if (!match) return;
+
+        // Once the photo covers the placeholder it has nothing left to do.
+        // Faded rather than cut: if the visitor has already scrolled, the
+        // photo above is partly transparent and a cut would show.
+        function dropPlaceholder() {
+          if (!lqip) return;
+          lqip.classList.add('is-done');
+          setTimeout(function () { lqip.hidden = true; }, 700);
+        }
+        var done = false;
+        var img = new Image();
+        img.onload = function () {
+          if (done) return;
+          done = true;
+          if (hero.classList.contains('is-loading')) {
+            // is-loaded starts the entry animation; the placeholder stays
+            // underneath until it has finished (2.2s in home-hero.styl).
+            hero.classList.remove('is-loading');
+            hero.classList.add('is-loaded');
+            setTimeout(dropPlaceholder, 2300);
+          } else {
+            dropPlaceholder();
+          }
+        };
+        img.onerror = function () {
+          done = true;
+          hero.classList.remove('is-loading');
+          dropPlaceholder();
+        };
+        // A hung request must not keep the photo layer hidden: release it and
+        // let the photo paint over the placeholder whenever it does arrive.
+        setTimeout(function () { hero.classList.remove('is-loading'); }, 8000);
+        if (lqip) lqip.hidden = false;
+        hero.classList.add('is-loading');
+        img.src = match[1];
+        <% } %>
+      })();
+    </script>
+  <% } %>
+  <div class="home-hero__grain" aria-hidden="true"></div>
+  <div class="home-hero__tools" aria-label="<%= flatpaper_i18n('home_hero.tools') %>">
+    <% if (stickersEnabled && stickersDraggable) { %>
+      <button class="icon-button home-hero__tool js-hero-shuffle" type="button" aria-label="<%= flatpaper_i18n('home_hero.shuffle_stickers') %>" title="<%= flatpaper_i18n('home_hero.shuffle_stickers') %>">
+        <%- partial('_partial/icons', { icon: 'shuffle' }) %>
+      </button>
+    <% } %>
+    <button class="theme-toggle home-hero__tool" type="button" aria-label="<%= flatpaper_i18n('colors.toggle_color_mode') %>" title="<%= flatpaper_i18n('colors.toggle_color_mode') %>">
+      <span class="theme-icon theme-icon--sun"><%- partial('_partial/icons', { icon: 'sun' }) %></span>
+      <span class="theme-icon theme-icon--moon"><%- partial('_partial/icons', { icon: 'moon' }) %></span>
+    </button>
+  </div>
+  <% if (stickersEnabled) { %>
+    <div class="home-hero__stickers"<% if (!hasLinkedCustomStickers) { %> aria-hidden="true"<% } %>>
+      <% stickerItems.forEach(function (item, index) { %>
+        <button
+          type="button"
+          class="hero-sticker <%= item.cls %>"
+          data-hero-sticker="<%= item.key || index %>"
+          aria-hidden="true"
+          tabindex="-1"
+        ><% if (item.text) { %><span><%= item.text %></span><% } %></button>
+      <% }) %>
+      <% customStickerItems.forEach(function (item) { %>
+        <% if (item.href) { %>
+          <a
+            class="hero-sticker hero-sticker--custom hero-sticker--custom-<%= item.index %>"
+            href="<%= item.href %>"
+            data-hero-sticker="custom-<%= item.index %>"
+            aria-label="<%= item.label %>"
+            draggable="false"
+            <% if (item.title) { %>title="<%= item.title %>"<% } %>
+            <% if (item.style) { %>style="<%= item.style %>"<% } %>
+            <% if (item.external) { %>target="_blank" rel="noopener"<% } %>
+          ><img src="<%= item.image %>" alt="" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer" aria-hidden="true"></a>
+        <% } else { %>
+          <button
+            type="button"
+            class="hero-sticker hero-sticker--custom hero-sticker--custom-<%= item.index %>"
+            data-hero-sticker="custom-<%= item.index %>"
+            aria-hidden="true"
+            tabindex="-1"
+            <% if (item.style) { %>style="<%= item.style %>"<% } %>
+          ><img src="<%= item.image %>" alt="" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer"></button>
+        <% } %>
+      <% }) %>
+    </div>
+  <% } %>
+
+  <div class="home-hero__content">
+    <div class="home-hero__profile">
+      <% if (heroAvatar) { %>
+        <div class="avatar avatar--image<%= avatarShape === 'circle' ? ' avatar--circle' : '' %> home-hero__avatar">
+          <img src="<%= flatpaper_safe_url(url_for(heroAvatar), 'image') %>" alt="<%= config.author || heroTitle %>" loading="eager" referrerpolicy="no-referrer">
+        </div>
+      <% } else { %>
+        <div class="avatar home-hero__avatar" aria-hidden="true">
+          <span></span><i></i><em></em><b></b>
+        </div>
+      <% } %>
+      <p class="home-hero__eyebrow"><span class="green-dot"></span><%= heroSubtitle || flatpaper_i18n('home_hero.default_subtitle') %></p>
+      <h1><%= heroTitle %></h1>
+      <% if (heroTypedEnable) { %>
+        <%# heroBio stays the fallback so an empty `sub` never leaves the slot blank %>
+        <p class="home-hero__bio"><%- partial('_partial/typed', {
+          typed: heroTyped,
+          target_id: 'home-hero-type-tips',
+          target_cls: 'home-hero__typed',
+          fallback_text: heroBio,
+          reserve: true
+        }) %></p>
+      <% } else { %>
+        <p class="home-hero__bio"><%= heroBio %></p>
+      <% } %>
+      <% var heroLinks = hero.hero_links; %>
+      <% if (heroLinks && Array.isArray(heroLinks) && heroLinks.length > 0) { %>
+        <nav class="home-hero__nav" aria-label="<%= flatpaper_i18n('home_hero.nav_links') %>">
+          <% heroLinks.forEach(function(link) { 
+               var isExternal = /^(?:https?:)?\/\//i.test(link.link);
+               var linkAlt = link.alt || link.name;
+          %>
+            <a href="<%= flatpaper_safe_url(url_for(link.link), 'href') %>" class="home-hero__nav-link" title="<%= linkAlt %>" aria-label="<%= linkAlt %>" <%- isExternal ? 'target="_blank" rel="noopener"' : '' %>>
+              <span><%= link.name %></span>
+            </a>
+          <% }) %>
+        </nav>
+      <% } else { %>
+        <div class="home-hero__divider" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="56" height="12" viewBox="0 0 56 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6c3.5-3.5 6.5-3.5 10 0s6.5 3.5 10 0 6.5-3.5 10 0 6.5 3.5 10 0 6.5-3.5 10 0" />
+          </svg>
+        </div>
+      <% } %>
+      <div class="socials home-hero__links" aria-label="<%= flatpaper_i18n('home_hero.profile_links') %>">
+        <% Object.keys(socials).forEach(function(name) {
+          var raw = socials[name];
+          var entry = (raw && typeof raw === 'object') ? raw : { url: raw };
+          var href = entry.url || entry.href || '';
+          if (!href) { return; }
+          var key = name.toLowerCase();
+          var iconMap = {
+            github: 'github', twitter: 'twitter', x: 'x-twitter',
+            email: 'mail', mail: 'mail', rss: 'rss',
+            steam: 'steam', bilibili: 'bilibili', youtube: 'youtube',
+            facebook: 'facebook', instagram: 'instagram',
+            telegram: 'telegram', weibo: 'weibo'
+          };
+          var iconName = entry.icon || iconMap[key] || 'send';
+          var label = entry.label || entry.name || entry.title || name;
+          var tooltip = entry.tooltip || label;
+        %>
+          <a href="<%= flatpaper_safe_url(href, 'href') %>" target="_blank" rel="noopener" aria-label="<%= label %>" data-tooltip="<%= tooltip %>">
+            <% if (entry.svg) { %>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" class="lucide lucide-custom" aria-hidden="true"><%- entry.svg %></svg>
+            <% } else { %>
+              <%- partial('_partial/icons', { icon: iconName }) %>
+            <% } %>
+          </a>
+        <% }) %>
+        <% if (rss && rss.enable) { %>
+          <% var rssLabel = rss.label || rss.title || 'RSS feed'; %>
+          <% var rssTooltip = rss.tooltip || rssLabel; %>
+          <a href="<%= flatpaper_safe_url(url_for(rss.path || 'atom.xml'), 'href') %>" aria-label="<%= rssLabel %>" data-tooltip="<%= rssTooltip %>">
+            <%- partial('_partial/icons', { icon: 'rss' }) %>
+          </a>
+        <% } %>
+      </div>
+    </div>
+  </div>
+  <% if (ctaBgImage) { %>
+    <a
+      class="home-hero__arrow home-hero__arrow--bg-image"
+      href="<%= ctaHref %>"
+      data-hero-scroll
+      style="<%= ctaStyle %>"
+      aria-label="<%= ctaText %>"
+      title="<%= ctaText %>"
+    >
+      <span class="home-hero__arrow-text"><%= ctaText %></span>
+    </a>
+  <% } else { %>
+    <a
+      class="home-hero__arrow home-hero__arrow--paper"
+      href="<%= ctaHref %>"
+      data-hero-scroll
+      data-cta-preset="<%= ctaPreset %>"
+      <% if (ctaColor) { %>data-cta-color="<%= ctaColor %>"<% } %>
+      <% if (ctaSticker) { %>data-cta-sticker="<%= ctaSticker %>"<% } %>
+      <% if (ctaStyle) { %>style="<%= ctaStyle.trim() %>"<% } %>
+      aria-label="<%= ctaText %>"
+      title="<%= ctaText %>"
+    >
+      <span class="home-hero__arrow-sticker" aria-hidden="true"></span>
+      <span class="home-hero__arrow-text"><%= ctaText %></span>
+      <%- flatpaper_icon('chevron-down', { cls: 'home-hero__arrow-icon' }) %>
+    </a>
+    <% if (ctaRandom) { %>
+      <script>
+        // Pick the preset before first paint so `random` never flashes 01;
+        // without JS the server-rendered 01 simply stays.
+        (function () {
+          var el = document.currentScript && document.currentScript.previousElementSibling;
+          if (el) el.setAttribute('data-cta-preset', '0' + (1 + Math.floor(Math.random() * 9)));
+        })();
+      </script>
+    <% } %>
+  <% } %>
+</section>
